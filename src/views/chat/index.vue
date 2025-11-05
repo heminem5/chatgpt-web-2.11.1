@@ -20,6 +20,7 @@ import {
 	useDialog,
 	useMessage,
 } from "naive-ui";
+import markdownIt from "markdown-it"; // 用于将Markdown文本转为纯文本
 import html2canvas from "html2canvas"; // 用于将聊天内容导出为图片
 
 // 导入本地组件和钩子
@@ -160,6 +161,7 @@ async function onConversation() {
 	addChat(+uuid, {
 		dateTime: new Date().toLocaleString(), // 消息时间戳
 		text: message, // 用户输入文本
+		plainText: message, // 原始文本，用于搜索
 		inversion: true, // 标识为用户消息(与AI消息区分显示)
 		error: false, // 无错误
 		conversationOptions: null, // 用户消息无对话选项
@@ -186,6 +188,7 @@ async function onConversation() {
 	addChat(+uuid, {
 		dateTime: new Date().toLocaleString(),
 		text: "思考中", // 初始显示文本
+		plainText: "", // 初始为空，后续会更新
 		loading: true, // 标识为加载中状态
 		inversion: false, // 标识为AI回复
 		error: false,
@@ -233,6 +236,7 @@ async function onConversation() {
 							{
 								dateTime: new Date().toLocaleString(),
 								text: lastText + (data.text ?? ""), // 拼接文本
+								plainText: "", // 初始为空，后续会更新
 								inversion: false,
 								error: false,
 								loading: true, // 仍为加载中，因为可能有更多内容
@@ -257,14 +261,52 @@ async function onConversation() {
 
 						// 如果用户在底部，则自动滚动显示新内容
 						scrollToBottomIfAtBottom();
-					} catch (error) {
-						// 忽略解析错误，等待下一个完整的数据块
-					}
+					} catch (error) {}
 				},
 			});
+			// 将Markdown格式转为纯文本
+			function extractPlainText(markdown) {
+				const md = new markdownIt();
+				const tokens = md.parse(markdown, {});
 
-			// 请求完成后，更新消息状态为非加载中
-			updateChatSome(+uuid, dataSources.value.length - 1, { loading: false });
+				let plainText = "";
+
+				function walk(token) {
+					if (token.type === "text") {
+						plainText += token.content + " "; // Add space to separate words
+					} else if (token.type === "inline" && token.children) {
+						for (const child of token.children) {
+							walk(child);
+						}
+					}
+					// Optional: Add alt text for images
+					// if (token.type === 'image') {
+					//   plainText += token.content + ' ';
+					// }
+					// Optional: Skip code blocks
+					// if (token.type === 'fence') return;
+				}
+
+				for (const token of tokens) {
+					walk(token);
+				}
+
+				// Normalize: Replace multiple spaces with single space and trim
+				plainText = plainText.replace(/\s+/g, " ").trim();
+				// console.log("plainText转换完毕", plainText);
+				return plainText;
+			}
+			//获取最后一条消息的文本内容
+			const markdown = dataSources.value[dataSources.value.length - 1].text;
+			// console.log("markdown", markdown);
+			// 提取纯文本
+			const plainText = extractPlainText(markdown);
+			// console.log("plainText", plainText);
+			// 请求完成后，更新消息状态为非加载中，同时设置纯文本内容
+			updateChatSome(+uuid, dataSources.value.length - 1, {
+				loading: false,
+				plainText: plainText,
+			});
 		};
 
 		// 开始执行API请求
